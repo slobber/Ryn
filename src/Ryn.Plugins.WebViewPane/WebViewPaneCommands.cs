@@ -62,6 +62,10 @@ internal sealed class WebViewPaneCommands
         _service.ResolveDownloadAsync(downloadId,
             string.Equals(action, "allow", StringComparison.OrdinalIgnoreCase), path);
 
+    [RynCommand("webviewPane.cancelDownload")]
+    public Task CancelDownloadAsync(long downloadId) =>
+        _service.CancelDownloadAsync(downloadId);
+
     [RynCommand("webviewPane.setSuspended")]
     public Task SetSuspendedAsync(int id, bool suspended) => _service.SetSuspendedAsync(id, suspended);
 

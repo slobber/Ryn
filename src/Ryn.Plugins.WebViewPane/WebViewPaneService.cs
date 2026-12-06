@@ -202,6 +202,9 @@ public sealed partial class WebViewPaneService : IDisposable
             OnFailed = (downloadId, error) => state.Service.Emit("webviewPane.downloadFailed",
                 JsonSerializer.Serialize(new PaneDownloadFailedEvent(state.Id, downloadId, error),
                     WebViewPaneJsonContext.Default.PaneDownloadFailedEvent)),
+            OnCanceled = (downloadId) => state.Service.Emit("webviewPane.downloadCanceled",
+                JsonSerializer.Serialize(new PaneDownloadCanceledEvent(state.Id, downloadId),
+                    WebViewPaneJsonContext.Default.PaneDownloadCanceledEvent)),
         });
 
         // Apply the background before bounds/navigation so the pane never paints the engine-default white.
@@ -550,6 +553,16 @@ public sealed partial class WebViewPaneService : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         return _mainThread.InvokeAsync(() => PaneDownloadInterop.Resolve(downloadId, allow, path));
+    }
+
+    /// <summary>
+    /// Cancels an in-flight download surfaced by <c>webviewPane.downloadRequested</c>. The pane
+    /// emits its terminal download event once; unknown or already finished ids are ignored.
+    /// </summary>
+    public Task CancelDownloadAsync(long downloadId)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _mainThread.InvokeAsync(() => PaneDownloadInterop.Cancel(downloadId));
     }
 
     /// <summary>

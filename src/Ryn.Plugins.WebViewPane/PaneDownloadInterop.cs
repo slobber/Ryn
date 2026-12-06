@@ -26,6 +26,7 @@ internal static unsafe partial class PaneDownloadInterop
         public required Action<long, long, long> OnProgress { get; init; }      // (downloadId, received, total)
         public required Action<long, string> OnCompleted { get; init; }         // (downloadId, path)
         public required Action<long, string> OnFailed { get; init; }            // (downloadId, error)
+        public required Action<long> OnCanceled { get; init; }                 // (downloadId)
     }
 
     /// <summary>Boxes a value type so it can ride ComCallback's reference-typed callback slot.</summary>
@@ -62,6 +63,18 @@ internal static unsafe partial class PaneDownloadInterop
         else if (OperatingSystem.IsLinux()) ResolveLinux(downloadId, allow, path);
     }
 
+    /// <summary>
+    /// Cancels a download that was already allowed and is in flight (or still awaiting a
+    /// destination). The terminal <c>OnCanceled</c> callback fires exactly once; unknown or already
+    /// finished ids are ignored.
+    /// </summary>
+    public static void Cancel(long downloadId)
+    {
+        if (OperatingSystem.IsMacOS()) CancelMac(downloadId);
+        else if (OperatingSystem.IsWindows()) CancelWindows(downloadId);
+        else if (OperatingSystem.IsLinux()) CancelLinux(downloadId);
+    }
+
     private static Callbacks? Lookup(nint nativeWebView) =>
         Registrations.TryGetValue(nativeWebView, out var cb) ? cb : null;
 
@@ -74,6 +87,7 @@ internal static unsafe partial class PaneDownloadInterop
     {
         public required long DownloadId { get; init; }
         public required Callbacks Callbacks { get; init; }
+        public required nint Download { get; init; }
         public nint CompletionBlock;   // retained void(^)(NSURL*) awaiting a destination
         public string Path = "";
     }
@@ -177,7 +191,13 @@ internal static unsafe partial class PaneDownloadInterop
                 is var u && u != 0 ? u : 0);
 
             var id = NextDownloadId();
-            var record = new MacDownload { DownloadId = id, Callbacks = callbacks, CompletionBlock = block };
+            var record = new MacDownload
+            {
+                DownloadId = id,
+                Callbacks = callbacks,
+                Download = download,
+                CompletionBlock = block
+            };
             MacById[id] = record;
             MacByDownload[download] = record;
             callbacks.OnRequested(id, url, name);
@@ -206,6 +226,30 @@ internal static unsafe partial class PaneDownloadInterop
             MacById.TryRemove(downloadId, out _);
         }
         MacBlocks.ReleaseCopy(block);
+    }
+
+    [SupportedOSPlatform("macos")]
+    private static void CancelMac(long downloadId)
+    {
+        if (!MacById.TryRemove(downloadId, out var record)) return;
+        var block = record.CompletionBlock;
+        record.CompletionBlock = 0;
+        if (block != 0)
+        {
+            // Destination not chosen yet: a nil destination cancels the download.
+            MacBlocks.InvokeVoidPtr(block, 0);
+            MacBlocks.ReleaseCopy(block);
+        }
+        else if (record.Download != 0)
+        {
+            // Already writing: WKDownload -cancel: takes a nullable resume-data block.
+            objc_msgSend_void_arg(
+                record.Download,
+                PaneEngineInterop.sel_registerName("cancel:"),
+                0);
+        }
+        MacByDownload.TryRemove(record.Download, out _);
+        record.Callbacks.OnCanceled(downloadId);
     }
 
     [SupportedOSPlatform("macos")]
@@ -268,6 +312,10 @@ internal static unsafe partial class PaneDownloadInterop
 
     [LibraryImport("libobjc.dylib", EntryPoint = "objc_msgSend")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial void objc_msgSend_void_arg(nint receiver, nint selector, nint arg);
+
+    [LibraryImport("libobjc.dylib", EntryPoint = "objc_msgSend")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return: MarshalAs(UnmanagedType.U1)]
     private static partial bool objc_msgSend_bool_ret(nint receiver, nint selector);
 
@@ -290,6 +338,8 @@ internal static unsafe partial class PaneDownloadInterop
     private const int SlotDlOpGetState = 16;
     private const int SlotDlOpGetBytesReceived = 13;
     private const int SlotDlOpGetTotalBytes = 12;
+    // ICoreWebView2DownloadOperation::Cancel — after get_InterruptReason in WebView2.h.
+    private const int SlotDlOpCancel = 18;
     private static readonly Guid IidCoreWebView2_4 = new("20d02d59-6df2-42dc-bd06-f98a694b1302");
 
     private sealed class WinDownload
@@ -391,6 +441,36 @@ internal static unsafe partial class PaneDownloadInterop
             record.Deferral = 0;
         }
         PaneEngineInterop.ComRelease(record.Args);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void CancelWindows(long downloadId)
+    {
+        if (!WinById.TryRemove(downloadId, out var record)) return;
+        if (!record.Resolved)
+        {
+            // Still held by the DownloadStarting deferral: cancel there and release it.
+            var argsVtbl = *(nint**)record.Args;
+            var putCancel = (delegate* unmanaged[Stdcall]<nint, int, int>)argsVtbl[SlotDlArgsPutCancel];
+            _ = putCancel(record.Args, 1);
+            if (record.Deferral != 0)
+            {
+                var complete = (delegate* unmanaged[Stdcall]<nint, int>)(*(nint**)record.Deferral)[SlotDeferralComplete];
+                _ = complete(record.Deferral);
+                PaneEngineInterop.ComRelease(record.Deferral);
+                record.Deferral = 0;
+            }
+            PaneEngineInterop.ComRelease(record.Args);
+            record.Args = 0;
+        }
+        else if (record.Operation != 0)
+        {
+            // In flight: Cancel() flips the operation to Interrupted. Its StateChanged
+            // handler finds no record now, so the failure is reported exactly once here.
+            _ = ((delegate* unmanaged[Stdcall]<nint, int>)(*(nint**)record.Operation)[SlotDlOpCancel])(
+                record.Operation);
+        }
+        record.Callbacks.OnCanceled(downloadId);
     }
 
     [SupportedOSPlatform("windows")]
@@ -514,6 +594,15 @@ internal static unsafe partial class PaneDownloadInterop
             webkit_download_cancel(record.Download);
             LinuxById.TryRemove(downloadId, out _);
         }
+    }
+
+    [SupportedOSPlatform("linux")]
+    private static void CancelLinux(long downloadId)
+    {
+        if (!LinuxById.TryRemove(downloadId, out var record)) return;
+        LinuxByDownload.TryRemove(record.Download, out _);
+        webkit_download_cancel(record.Download);
+        record.Callbacks.OnCanceled(downloadId);
     }
 
     [SupportedOSPlatform("linux")]
