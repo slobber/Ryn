@@ -113,6 +113,7 @@ jobs:
           echo /opt/cmake/bin >> "$GITHUB_PATH"
 
       - name: Pin Saucer 8.0.5
+        shell: bash
         run: git -C vendor/saucer-bindings apply "$GITHUB_WORKSPACE/build/saucer-bindings-8.0.5.patch"
 
       # Note: no CMAKE_*_OUTPUT_DIRECTORY override — in the Linux container job that path
