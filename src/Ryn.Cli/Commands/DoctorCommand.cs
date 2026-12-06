@@ -77,10 +77,11 @@ internal static class DoctorCommand
             return CheckResult.Fail($"dotnet found at {dotnetPath} but '--version' failed");
 
         version = version.Trim();
-        if (version.StartsWith("10.", StringComparison.Ordinal))
+        if (version.StartsWith("10.", StringComparison.Ordinal)
+            || version.StartsWith("11.", StringComparison.Ordinal))
             return CheckResult.Ok(version);
 
-        return CheckResult.Fail($"found {version}, need 10.x");
+        return CheckResult.Fail($"found {version}, need 10.x or 11.x");
     }
 
     // Native libraries Ryn loads at runtime. Mirrors NativeLibraryResolver._knownLibraries so the

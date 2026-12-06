@@ -357,7 +357,7 @@ public sealed class CliCommandTests
             nativeLine.Should().NotBeNull();
             nativeLine!.Should().NotContain("FAIL", because: $"missing native libs outside the repo are a WARN, not FAIL. line: {nativeLine}");
 
-            // On macOS the WebView check is always OK (WebKit ships with the OS) and dotnet 10 is present,
+            // On macOS the WebView check is always OK (WebKit ships with the OS) and supported .NET is present,
             // so doctor exits 0 outside the repo. On Linux/Windows CI a clean runner may legitimately FAIL
             // the platform WebView check, so we only assert the exit code where it is deterministic.
             if (OperatingSystem.IsMacOS())
