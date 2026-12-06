@@ -5,6 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 BUILD_DIR="$REPO_ROOT/build/native"
 VENDOR_DIR="$REPO_ROOT/vendor/saucer-bindings"
+SAUCER_VERSION_PATCH="$REPO_ROOT/build/saucer-bindings-8.0.5.patch"
 
 OS="$(uname -s)"
 RAW_ARCH="$(uname -m)"
@@ -45,6 +46,27 @@ LIB_NAME="${LIB_PREFIX}saucer-bindings${LIB_EXT}"
 DESKTOP_LIB_NAME="${LIB_PREFIX}saucer-bindings-desktop${LIB_EXT}"
 
 echo "==> Building saucer-bindings for $RID..."
+
+# The bindings repository has not published a 8.0.5 tag yet. Pin its dependency here so source
+# builds and native CI use the latest stable Saucer release without repointing the submodule at a
+# local-only commit that consumers could not fetch.
+SAUCER_PATCH_APPLIED=0
+if git -C "$VENDOR_DIR" apply --reverse --check "$SAUCER_VERSION_PATCH" >/dev/null 2>&1; then
+    echo "   Saucer 8.0.5 patch already applied"
+elif git -C "$VENDOR_DIR" apply --check "$SAUCER_VERSION_PATCH"; then
+    git -C "$VENDOR_DIR" apply "$SAUCER_VERSION_PATCH"
+    SAUCER_PATCH_APPLIED=1
+else
+    echo "ERROR: Could not apply $SAUCER_VERSION_PATCH"
+    exit 1
+fi
+
+cleanup_saucer_patch() {
+    if [[ "$SAUCER_PATCH_APPLIED" == "1" ]]; then
+        git -C "$VENDOR_DIR" apply --reverse "$SAUCER_VERSION_PATCH"
+    fi
+}
+trap cleanup_saucer_patch EXIT
 
 GENERATOR=""
 ARCH_FLAG=""

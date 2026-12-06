@@ -9,8 +9,10 @@ on:
       - "src/Ryn.Plugins.Shell/native/ryn_pty.c"
       - "src/Ryn.Plugins.Sidecar/native/ryn_sidecar.c"
       - ".github/workflows/native-libs.yml"
+      - "build/build-native.sh"
       - "build/saucer-macos13.patch"
       - "build/saucer-windows-icon.patch"
+      - "build/saucer-bindings-8.0.5.patch"
 
 permissions:
   contents: read
@@ -103,6 +105,9 @@ jobs:
           python3 -m venv /opt/cmake
           /opt/cmake/bin/pip install 'cmake>=3.31,<4'
           echo /opt/cmake/bin >> "$GITHUB_PATH"
+
+      - name: Pin Saucer 8.0.5
+        run: git -C vendor/saucer-bindings apply "$GITHUB_WORKSPACE/build/saucer-bindings-8.0.5.patch"
 
       # Note: no CMAKE_*_OUTPUT_DIRECTORY override — in the Linux container job that path
       # (${{ github.workspace }}) resolves to the host mount, not the in-container workdir, so
