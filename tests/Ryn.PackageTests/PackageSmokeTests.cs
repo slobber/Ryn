@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using FluentAssertions;
 using Xunit;
 
@@ -55,6 +56,9 @@ public sealed class PackageSmokeTests : IDisposable
         nupkgs.Should().Contain($"Ryn.{version}.nupkg");
         nupkgs.Should().Contain($"Ryn.Callbacks.{version}.nupkg");
         nupkgs.Should().Contain($"Ryn.Plugins.Clipboard.{version}.nupkg");
+        AssertPackageTargetsAssembly(packOutputDir, "Ryn.Core", version, "Ryn.Core.dll");
+        AssertPackageTargetsAssembly(packOutputDir, "Ryn.Callbacks", version, "Ryn.Callbacks.dll");
+        AssertPackageTargetsAssembly(packOutputDir, "Ryn.Plugins.Clipboard", version, "Ryn.Plugins.Clipboard.dll");
 
         // Create a minimal consumer that references ONLY Ryn + the plugin
         WriteTempApp(appDir, packOutputDir, version);
@@ -67,24 +71,49 @@ public sealed class PackageSmokeTests : IDisposable
         // Each source generator produced exactly one router.
         var generatedFiles = Directory.GetFiles(
             Path.Combine(appDir, "obj"), "*Router.g.cs", SearchOption.AllDirectories);
-        generatedFiles.Should().HaveCount(2,
-            "the IPC and callback generators should each emit one router (extra files indicate duplicate analyzer distribution)");
+        generatedFiles.Should().HaveCount(4,
+            "the IPC and callback generators should each emit one router for both target frameworks " +
+            "(extra files indicate duplicate analyzer distribution)");
 
-        var routerContents = new List<string>(generatedFiles.Length);
-        foreach (var generatedFile in generatedFiles)
-            routerContents.Add(await File.ReadAllTextAsync(generatedFile));
+        foreach (var targetFramework in new[] { "net10.0", "net11.0" })
+        {
+            var targetMarker = $"{Path.DirectorySeparatorChar}{targetFramework}{Path.DirectorySeparatorChar}";
+            var targetGeneratedFiles = generatedFiles
+                .Where(path => path.Contains(targetMarker, StringComparison.Ordinal))
+                .ToList();
+            targetGeneratedFiles.Should().HaveCount(2, $"{targetFramework} should contain one file per generator");
 
-        routerContents.Should().ContainSingle(
-            content => content.Contains("ICommandRouter", StringComparison.Ordinal)
-                       && content.Contains("greet", StringComparison.Ordinal),
-            "the IPC generator should emit one command router");
-        routerContents.Should().ContainSingle(
-            content => content.Contains("IRynCallbackRouter", StringComparison.Ordinal),
-            "the callback generator should emit one callback router");
+            var routerContents = new List<string>(targetGeneratedFiles.Count);
+            foreach (var generatedFile in targetGeneratedFiles)
+                routerContents.Add(await File.ReadAllTextAsync(generatedFile));
 
-        var outputDir = Path.Combine(appDir, "bin", "Release", "net10.0");
-        Directory.Exists(outputDir).Should().BeTrue("the build should produce output in bin/Release/net10.0");
+            routerContents.Should().ContainSingle(
+                content => content.Contains("ICommandRouter", StringComparison.Ordinal)
+                           && content.Contains("greet", StringComparison.Ordinal),
+                $"the IPC generator should emit one {targetFramework} command router");
+            routerContents.Should().ContainSingle(
+                content => content.Contains("IRynCallbackRouter", StringComparison.Ordinal),
+                $"the callback generator should emit one {targetFramework} callback router");
+
+            var outputDir = Path.Combine(appDir, "bin", "Release", targetFramework);
+            Directory.Exists(outputDir).Should().BeTrue(
+                $"the build should produce output in bin/Release/{targetFramework}");
+        }
 #pragma warning restore CA2007
+    }
+
+    private static void AssertPackageTargetsAssembly(
+        string packOutputDir,
+        string packageId,
+        string version,
+        string assemblyName)
+    {
+        using var archive = ZipFile.OpenRead(Path.Combine(packOutputDir, $"{packageId}.{version}.nupkg"));
+        foreach (var targetFramework in new[] { "net10.0", "net11.0" })
+        {
+            archive.GetEntry($"lib/{targetFramework}/{assemblyName}").Should().NotBeNull(
+                $"{packageId} must publish its library for {targetFramework}");
+        }
     }
 
     private static void WriteTempApp(string appDir, string feedDir, string version)
@@ -114,7 +143,7 @@ public sealed class PackageSmokeTests : IDisposable
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
                 <OutputType>Exe</OutputType>
-                <TargetFramework>net10.0</TargetFramework>
+                <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
                 <LangVersion>preview</LangVersion>
                 <Nullable>enable</Nullable>
                 <ImplicitUsings>enable</ImplicitUsings>

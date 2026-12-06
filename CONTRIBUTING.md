@@ -16,7 +16,8 @@ bug reports, fixes, plugins, docs, and platform support (Windows/Linux especiall
 
 Prerequisites:
 
-- **.NET 10 SDK** (preview) — every project targets `net10.0`.
+- **.NET 11 SDK** — publishable Ryn libraries target both `net10.0` and
+  `net11.0`; runnable samples, tests, and the CLI target `net10.0`.
 - macOS, Windows, or Linux. Native webview support is exercised in real apps on
   all three platforms; some capability-specific Linux and Windows caveats remain.
 - For building the native saucer libraries from source: `cmake` + `ninja`.

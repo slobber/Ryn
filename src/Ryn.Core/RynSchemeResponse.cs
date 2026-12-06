@@ -122,8 +122,8 @@ public readonly record struct RynSchemeResponse(
         if (length <= 0 || !value.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase)) return false;
         var spec = value[6..].Trim();
         if (spec.Length == 0 || spec.Contains(',', StringComparison.Ordinal)) return false;
-        var dash = spec.IndexOf('-', StringComparison.Ordinal);
-        if (dash < 0 || spec.IndexOf('-', dash + 1) >= 0) return false;
+        var dash = spec.AsSpan().IndexOf('-');
+        if (dash < 0 || spec.AsSpan(dash + 1).IndexOf('-') >= 0) return false;
         if (dash == 0)
         {
             if (!long.TryParse(spec[1..], out var suffix) || suffix <= 0) return false;

@@ -1,0 +1,12 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <!-- Publishable Ryn libraries support both the previous and current .NET targets. Runnable
+       applications (the CLI), analyzers, samples, and tests opt back into a single framework so
+       existing `dotnet run` commands and single-output build paths keep working. -->
+  <PropertyGroup>
+    <RynTargetFrameworks>net10.0;net11.0</RynTargetFrameworks>
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>$(RynTargetFrameworks)</TargetFrameworks>
+  </PropertyGroup>
+</Project>

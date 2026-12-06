@@ -549,7 +549,7 @@ internal sealed class LocalWebServer : IAsyncDisposable
 
     private static string HostOnly(string host)
     {
-        var colon = host.LastIndexOf(':');
+        var colon = host.AsSpan().LastIndexOf(':');
         // keep IPv6 literals like [::1]:port intact-ish; simple split is fine for loopback names/IPv4
         return colon > 0 && !host.Contains(']', StringComparison.Ordinal) ? host[..colon] : host.Trim('[', ']');
     }
@@ -678,8 +678,8 @@ internal sealed class LocalWebServer : IAsyncDisposable
             return new(0, 0, true);
 
         var spec = value[6..];
-        var dash = spec.IndexOf('-', StringComparison.Ordinal);
-        if (dash < 0 || spec.IndexOf('-', dash + 1) >= 0 || length <= 0)
+        var dash = spec.AsSpan().IndexOf('-');
+        if (dash < 0 || spec.AsSpan(dash + 1).IndexOf('-') >= 0 || length <= 0)
             return new(0, 0, true);
         var startText = spec[..dash];
         var endText = spec[(dash + 1)..];

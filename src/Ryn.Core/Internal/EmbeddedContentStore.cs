@@ -40,7 +40,7 @@ internal sealed class EmbeddedContentStore
             foreach (var entry in archive.Entries)
             {
                 // Skip directory entries (stored with a trailing slash and zero length).
-                if (entry.FullName.Length == 0 || entry.FullName.EndsWith('/'))
+                if (entry.FullName.Length == 0 || entry.FullName[^1] == '/')
                     continue;
 
                 using var entryStream = entry.Open();

@@ -68,8 +68,8 @@ internal static class PaneColor
     private static bool TryParseRgbFunction(string s, ref byte r, ref byte g, ref byte b, ref byte a)
     {
         var hasAlpha = s.StartsWith("rgba", StringComparison.OrdinalIgnoreCase);
-        var open = s.IndexOf('(', StringComparison.Ordinal);
-        if (open < 0 || !s.EndsWith(')') ||
+        var open = s.AsSpan().IndexOf('(');
+        if (open < 0 || s.Length == 0 || s[^1] != ')' ||
             !(hasAlpha || s.StartsWith("rgb", StringComparison.OrdinalIgnoreCase)))
         {
             return false;

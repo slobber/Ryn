@@ -227,7 +227,7 @@ public sealed class PickerFilter
 
     private static string BuildWindowsFilter(IReadOnlyList<PickerFilter>? filters)
     {
-        var parts = (filters ?? []).Where(f => (f.Extensions ?? []).Count > 0).Select(f => $"{EscapePowerShell(string.IsNullOrWhiteSpace(f.Name) ? "Files" : f.Name!)}|{string.Join(";", (f.Extensions ?? []).Select(e => "*" + (e.StartsWith('.') ? e : "." + e)))}");
+        var parts = (filters ?? []).Where(f => (f.Extensions ?? []).Count > 0).Select(f => $"{EscapePowerShell(string.IsNullOrWhiteSpace(f.Name) ? "Files" : f.Name!)}|{string.Join(";", (f.Extensions ?? []).Select(e => "*" + (e.Length > 0 && e[0] == '.' ? e : "." + e)))}");
         var filter = string.Join("|", parts);
         return filter.Length == 0 ? "" : $"$dlg.Filter = '{filter}'; ";
     }
@@ -265,7 +265,7 @@ public sealed class PickerFilter
             if (multiple) psi.ArgumentList.Add("--multiple");
             if (!string.IsNullOrWhiteSpace(options.Title)) psi.ArgumentList.Add($"--title={options.Title}");
             foreach (var filter in options.Filters ?? [])
-                foreach (var ext in filter.Extensions ?? []) psi.ArgumentList.Add($"--file-filter={filter.Name ?? ext} (*{(ext.StartsWith('.') ? ext : "." + ext)})");
+                foreach (var ext in filter.Extensions ?? []) psi.ArgumentList.Add($"--file-filter={filter.Name ?? ext} (*{(ext.Length > 0 && ext[0] == '.' ? ext : "." + ext)})");
             psi.ArgumentList.Add("--separator=\n");
             var filename = mode == "save" ? options.SuggestedFileName : null;
             if (filename is not null && normalized is not null) filename = Path.Combine(normalized, filename);
@@ -284,7 +284,7 @@ public sealed class PickerFilter
         var (exitCode, output, error) = RunProcess(psi);
         return exitCode switch { 0 => output, 1 => null, _ => throw new InvalidOperationException($"The file dialog failed: {(error.Length > 0 ? error : $"{tool} exited with code {exitCode}")}") };
     }
-    private static string BuildKdialogFilter(IReadOnlyList<PickerFilter>? filters) => string.Join(" | ", (filters ?? []).Where(f => (f.Extensions ?? []).Count > 0).Select(f => $"{(string.IsNullOrWhiteSpace(f.Name) ? "Files" : f.Name)} ({string.Join(" ", (f.Extensions ?? []).Select(e => "*" + (e.StartsWith('.') ? e : "." + e)))})"));
+    private static string BuildKdialogFilter(IReadOnlyList<PickerFilter>? filters) => string.Join(" | ", (filters ?? []).Where(f => (f.Extensions ?? []).Count > 0).Select(f => $"{(string.IsNullOrWhiteSpace(f.Name) ? "Files" : f.Name)} ({string.Join(" ", (f.Extensions ?? []).Select(e => "*" + (e.Length > 0 && e[0] == '.' ? e : "." + e)))})"));
 
     private static (int ExitCode, string Stdout, string Stderr) RunProcess(ProcessStartInfo psi)
     {

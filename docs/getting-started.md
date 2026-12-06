@@ -6,7 +6,10 @@ This guide walks you through creating your first Ryn desktop application -- from
 
 **Required:**
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (preview or later)
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) or later
+
+Ryn libraries target both `net10.0` and `net11.0`. Building the Ryn repository
+itself requires the .NET 11 SDK.
 
 **Platform-specific:**
 
