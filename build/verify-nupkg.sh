@@ -19,12 +19,13 @@ fail() {
 
 single_package() {
   local pattern="$1"
-  local matches=()
-  mapfile -t matches < <(find "$PACKAGE_DIR" -maxdepth 1 -type f -name "$pattern" -print)
-  if [[ ${#matches[@]} -ne 1 ]]; then
-    fail "Expected exactly one $pattern in $PACKAGE_DIR, found ${#matches[@]}"
+  local matches count
+  matches=$(find "$PACKAGE_DIR" -maxdepth 1 -type f -name "$pattern" -print)
+  count=$(printf '%s\n' "$matches" | awk 'NF { count++ } END { print count + 0 }')
+  if [[ "$count" -ne 1 ]]; then
+    fail "Expected exactly one $pattern in $PACKAGE_DIR, found $count"
   fi
-  printf '%s\n' "${matches[0]}"
+  printf '%s\n' "$matches" | awk 'NF { print; exit }'
 }
 
 requires_path() {
