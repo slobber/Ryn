@@ -105,6 +105,10 @@ Legend: ✅ supported · 🟡 supported with a verification caveat · ⚪ unavai
 
 Native release assets cover `osx-arm64`, `osx-x64`, `linux-x64`, `linux-arm64`, and `win-x64`. CI coverage does not imply that every desktop interaction has been manually verified on every target.
 
+CI uploads verified NuGet artifacts as `nupkg-<commit-sha>`. Mandatory package targets are
+`win-x64`, `linux-x64`, `linux-aarch` (`linux-arm64` RID), and `mac-aarch` (`osx-arm64` RID);
+`osx-x64` remains packaged when its native assets are available.
+
 ## Installation
 
 ### Option 1: NuGet Packages (recommended)

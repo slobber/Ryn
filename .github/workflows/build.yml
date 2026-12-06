@@ -20,6 +20,7 @@ env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  NATIVE_RELEASE_REPOSITORY: ${{ vars.RYN_NATIVE_RELEASE_REPOSITORY || 'Yupmoh/Ryn' }}
 
 jobs:
   # Supply-chain guard (SUP-02): every third-party action must be pinned to a full
@@ -100,7 +101,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          # TST-17: pin the SDK to global.json (10.0.100, rollForward latestMinor) so CI and local
+          # TST-17: pin the SDK to global.json (11.0.100, rollForward latestMinor) so CI and local
           # SDKs can't drift, and cache the restored NuGet packages. The repo uses central package
           # management with no lockfiles, so the cache key is derived from Directory.Packages.props
           # (the single source of truth for every package version).
@@ -135,14 +136,14 @@ jobs:
           # effectively random hex and old releases are never deleted, so `sort_by(.tagName)|last`
           # could pin a STALE native lib whose ABI no longer matches the regenerated bindings.
           # Sorting by createdAt (falling back to publishedAt for drafts) always picks the newest.
-          TAG=$(gh release list --repo ${{ github.repository }} --limit 50 --json tagName,createdAt,publishedAt \
+          TAG=$(gh release list --repo "$NATIVE_RELEASE_REPOSITORY" --limit 50 --json tagName,createdAt,publishedAt \
                   --jq 'map(select(.tagName | startswith("native-v"))) | sort_by(.publishedAt // .createdAt) | last.tagName')
           if [ -z "$TAG" ] || [ "$TAG" = "null" ]; then
             echo "::error::No native-v* release found. Run native-libs.yml first to publish the saucer-bindings artifacts."
             exit 1
           fi
 
-          if gh release download "$TAG" --repo ${{ github.repository }} --pattern "$ARCHIVE" --dir /tmp --clobber; then
+          if gh release download "$TAG" --repo "$NATIVE_RELEASE_REPOSITORY" --pattern "$ARCHIVE" --dir /tmp --clobber; then
             # Supply-chain guard (SUP-01): verify the downloaded archive against its pinned SHA-256
             # in build/native-checksums.txt BEFORE extracting. Fails CLOSED — a mismatch OR a missing
             # pin aborts the job so a tampered, corrupt, or unpinned artifact is never used.
@@ -274,35 +275,37 @@ jobs:
         if: matrix.os == 'macos-15' && matrix.configuration == 'Release'
         run: dotnet test tests/Ryn.PackageTests/Ryn.PackageTests.csproj -c ${{ matrix.configuration }} --filter "Category=Package" --logger "trx;LogFileName=package-results.trx"
 
-      # Pack guard: `dotnet pack` runs only at release time (release.yml), so packaging regressions slip past
-      # this matrix and fail the release TAG instead. Two release-only failure modes this reproduces on a PR:
-      # a content-only package with no dependencies fails pack outright with NU5017, and a no-assembly package
-      # (content or metapackage) packs a non-error EMPTY .snupkg that NuGet's symbol server then rejects on push
-      # with "400 ... does not contain any symbol (.pdb) files". This packs the whole solution (NU5017 fails the
-      # job here) and asserts every symbol package contains a .pdb. One leg (macOS/Release) is enough — the
-      # package graph is platform-independent. No --no-build: the Ryn bundle resolves project references during
-      # pack (NETSDK1085 under --no-build).
-      - name: Pack guard (solution packs, every snupkg non-empty)
+      # The package carries every first-party native payload, so assemble the complete pinned release
+      # before packing even though this matrix leg runs on macOS. The downloader verifies all checksums
+      # before extraction and selects one authoritative native-v* release for the whole RID set.
+      - name: Download complete native package set
+        if: matrix.os == 'macos-15' && matrix.configuration == 'Release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash build/download-native.sh all
+
+      # `dotnet pack` normally runs only at release time. Build and verify the actual NuGet artifacts on
+      # one platform-independent leg, then upload them so every CI run has downloadable packages.
+      - name: Build and verify NuGet packages
         if: matrix.os == 'macos-15' && matrix.configuration == 'Release'
         shell: bash
         run: |
           rm -rf ./pack-guard-out
           dotnet pack Ryn.slnx -c ${{ matrix.configuration }} -o ./pack-guard-out
-          shopt -s nullglob
-          snupkgs=(./pack-guard-out/*.snupkg)
-          if [ ${#snupkgs[@]} -eq 0 ]; then
-            echo "::error::No .snupkg files were produced; the library packages should each emit a symbol package."
-            exit 1
-          fi
-          fail=0
-          for s in "${snupkgs[@]}"; do
-            if ! unzip -Z1 "$s" | grep -q '\.pdb$'; then
-              echo "::error::$(basename "$s") contains no .pdb. NuGet's symbol server rejects empty symbol packages on push (400). Set <IncludeSymbols>false</IncludeSymbols> on the no-assembly project."
-              fail=1
-            fi
-          done
-          if [ "$fail" -eq 0 ]; then echo "Solution packed; all ${#snupkgs[@]} symbol packages contain symbols."; fi
-          exit $fail
+          bash build/verify-nupkg.sh ./pack-guard-out
+          shasum -a 256 ./pack-guard-out/*.nupkg ./pack-guard-out/*.snupkg > ./pack-guard-out/SHA256SUMS
+
+      - name: Upload NuGet packages
+        if: matrix.os == 'macos-15' && matrix.configuration == 'Release'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nupkg-${{ github.sha }}
+          path: |
+            pack-guard-out/*.nupkg
+            pack-guard-out/*.snupkg
+            pack-guard-out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
 
       # TST-14: capture EVERY .trx, not just results.trx. The integration step logs
       # integration-results.trx and the package step package-results.trx, which the old basename glob
