@@ -191,6 +191,10 @@ jobs:
         shell: bash
         run: bash build/verify-nupkg.sh ./nupkg
 
+      - name: Write NuGet checksums
+        shell: bash
+        run: sha256sum ./nupkg/*.nupkg > ./nupkg/SHA256SUMS
+
       # Trusted publishing: exchange the GitHub OIDC token for a short-lived NuGet API key.
       # No long-lived secret — configure a trusted publisher policy on NuGet.org instead
       # (see the comment at the top of this file).
@@ -205,7 +209,7 @@ jobs:
         if: vars.NUGET_USER != ''
         run: dotnet nuget push "./nupkg/*.nupkg" --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
 
-      # The GitHub release carries DLLs, the CLI, and the exact terminal package tarball (not .nupkgs).
+      # The GitHub release carries DLLs, the CLI, the exact terminal package tarball, and the NuGet packages.
       - name: Assemble framework DLLs
         shell: bash
         run: |
@@ -231,11 +235,13 @@ jobs:
           generate_release_notes: true
           # A tag with a prerelease suffix (e.g. v0.1.0-alpha.1) marks the release as a prerelease.
           prerelease: ${{ contains(github.ref_name, '-') }}
-          # DLLs, native runtimes, CLI binaries, and the exact matched terminal tarball. No .nupkgs.
+          # DLLs, native runtimes, CLI binaries, NuGet packages, and the matched terminal tarball.
           files: |
             ./Ryn-*-dlls.zip
             ./cli-bin/ryn-*
             ./npm-package/*.tgz
+            ./nupkg/*.nupkg
+            ./nupkg/SHA256SUMS
   # Unlist the internal "plumbing" packages so only Ryn + plugins + CLI + Templates are visible on
   # nuget.org. The Ryn metapackage still restores them by exact version (unlist is not delete).
   # Runs as its own job AFTER publishing so it never delays or risks the release, and is best-effort
